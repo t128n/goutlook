@@ -1,6 +1,6 @@
 # Sweet package configuration
 name: Goutlook
-version: 0.0.1-alpha
+version: 0.0.1-alpha.0
 prerelease: alpha
 version-files:
   - path: mygo.json
