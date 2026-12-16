@@ -18,6 +18,7 @@ Reference checkouts (read-only):
 
 - `internal/mcp/` + `internal/mockmcp/` — Agent core (MCP client + in-process mock MCP server). No edits outside these dirs, except `go.mod`/`go.sum` only if strictly needed.
 - `internal/outlook/` — Agent service (typed Outlook service on top of `mcp.Client`, parsers/errors/helpers + PBT tests). May edit `types.go` only to add fields/tags; do not remove/rename existing contract fields or `Service` methods without telling the lead.
+- `internal/msoutlook/` — vendored msoutlook-mcp Go packages (upstream commit `1c08693`, import prefix rewritten to `goutlook/internal/msoutlook/...`, MIT `LICENSE`/`NOTICE` preserved); `internal/msoutlook/inprocess` exposes `NewServerTransport(*server.OutlookServer) io.ReadWriteCloser` and `NewClient() *mcp.Client` for in-process real mode. Do not remove upstream attribution or tests.
 - `internal/appui/` — Agent UI (all native MyGo UI views, state, tests with `ui.Tester`). Must compile against `outlook.Service`. Do not edit `internal/outlook`, `internal/mcp`, `internal/mockmcp`.
 - `main.go`, `internal/analyze/`, `README.md`, `mygo.json`, `resources/` — Agent integration (wires flags `--dev`, `--analyze`, mock/real transport, app lifecycle, headless analyzer, build verification).
 - `docs/gaps.md` — lead/integration agent collects msoutlook-mcp gaps.
@@ -65,8 +66,8 @@ Reference checkouts (read-only):
 
 ## Integration (Agent integration)
 
-- `main.go`: flags `--dev` (mock MCP in-process), `--analyze` headless self-check, `--allow-send` (mock/dev only), `--mcp-cmd` (default `msoutlook-mcp`), `--analyze-format text|json`.
-- Dev mode when `--dev` or env `MYGO_DEV=1` or `GOUTLOOK_DEV=1`: use `mockmcp` + `NewClientTransport`; otherwise `mcp.NewExecTransport(cmd)`.
+- `main.go`: flags `--dev` (mock MCP in-process), `--analyze` headless self-check, `--allow-send` (mock/dev only), `--mcp-cmd` (external-server fallback; explicit flag selects `mcp.NewExecTransport(cmd)`, default command `msoutlook-mcp`), `--analyze-format text|json`.
+- Dev mode when `--dev` or env `MYGO_DEV=1` or `GOUTLOOK_DEV=1`: use `mockmcp` + `NewClientTransport`; real mode default: vendored `internal/msoutlook/inprocess.NewServerTransport(nil)`; explicit `--mcp-cmd`: `mcp.NewExecTransport(cmd)`.
 - `mygo.json` for app "Goutlook" identifier `com.t128n.goutlook`, version `0.1.0`, icon `resources/icon.png` (1024x1024).
 - `--analyze` runs headless: (1) mock MCP protocol via real client, (2) service calls + state transitions + guardrails, (3) UI scenario through `ui.Tester` on appui view, (4) PBT smoke/property checks with fixed seed; prints PASS/FAIL summary; exit non-zero on failure.
 - `go test ./...`, `go vet ./...`, `go build ./...`, `go tool mygo build` must pass. README documents usage, dev mock, analyze, architecture, gaps.

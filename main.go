@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"strconv"
 	"strings"
@@ -16,6 +17,7 @@ import (
 	"goutlook/internal/appui"
 	"goutlook/internal/mcp"
 	"goutlook/internal/mockmcp"
+	"goutlook/internal/msoutlook/inprocess"
 	"goutlook/internal/outlook"
 )
 
@@ -23,6 +25,7 @@ type cliOptions struct {
 	dev           bool
 	allowSend     bool
 	mcpCmd        string
+	mcpCmdSet     bool
 	analyze       bool
 	analyzeReal   bool
 	json          bool
@@ -60,8 +63,9 @@ Flags:
                      MYGO_DEV=1 or GOUTLOOK_DEV=1)
   --allow-send       Allow sending in mock/dev mode (dev only; ignored by the
                      real service's own guardrails)
-  --mcp-cmd <path>   Command used to start the real MCP server
-                     (default "msoutlook-mcp")
+  --mcp-cmd <path>   Run an external MCP server command instead of the
+                     built-in in-process Outlook tool layer (default
+                     "msoutlook-mcp" when this flag is given)
   --analyze          Run headless self-checks and exit
   --json             With --analyze, print the report as JSON
   --analyze-format <text|json>
@@ -140,6 +144,7 @@ func parseArgs(args []string) (cliOptions, error) {
 			}
 			if name == "mcp-cmd" {
 				opts.mcpCmd = strings.TrimSpace(value)
+				opts.mcpCmdSet = true
 				if opts.mcpCmd == "" {
 					opts.mcpCmd = "msoutlook-mcp"
 				}
@@ -204,10 +209,11 @@ func runAnalyze(opts cliOptions) int {
 	return 1
 }
 
-// buildService wires the typed Outlook service to either the in-process mock
-// MCP server (dev) or the real msoutlook-mcp subprocess. The returned cleanup
-// is safe to call once the UI/app exits.
-func buildService(dev bool, mcpCmd string, allowSend bool) (*outlook.MCPService, func(), error) {
+// buildService wires the typed Outlook service to the in-process mock MCP
+// server (dev), the vendored msoutlook-mcp tool layer running in-process
+// (real mode default), or an external MCP server subprocess (--mcp-cmd
+// fallback). The returned cleanup is safe to call once the UI/app exits.
+func buildService(dev bool, mcpCmd string, mcpCmdSet bool, allowSend bool) (*outlook.MCPService, func(), error) {
 	if dev {
 		server := mockmcp.NewServer(mockmcp.Options{
 			AllowSend: allowSend,
@@ -221,12 +227,18 @@ func buildService(dev bool, mcpCmd string, allowSend bool) (*outlook.MCPService,
 		}
 		return outlook.NewMCPService(client), cleanup, nil
 	}
-	if mcpCmd == "" {
-		mcpCmd = "msoutlook-mcp"
-	}
-	transport, err := mcp.NewExecTransport(mcpCmd)
-	if err != nil {
-		return nil, nil, fmt.Errorf("start MCP server %q: %w (install msoutlook-mcp, pass --mcp-cmd, or run with --dev for mock mode)", mcpCmd, err)
+	var transport io.ReadWriteCloser
+	if mcpCmdSet {
+		if mcpCmd == "" {
+			mcpCmd = "msoutlook-mcp"
+		}
+		external, err := mcp.NewExecTransport(mcpCmd)
+		if err != nil {
+			return nil, nil, fmt.Errorf("start MCP server %q: %w (install msoutlook-mcp, omit --mcp-cmd to use the built-in tool layer, or run with --dev for mock mode)", mcpCmd, err)
+		}
+		transport = external
+	} else {
+		transport = inprocess.NewServerTransport(nil)
 	}
 	client := mcp.NewClient(transport)
 	var once sync.Once
@@ -241,7 +253,7 @@ func runGUI(opts cliOptions) error {
 	if !dev && opts.allowSend {
 		return fmt.Errorf("--allow-send is only available in dev/mock mode (--dev, MYGO_DEV=1, or GOUTLOOK_DEV=1)")
 	}
-	svc, cleanup, err := buildService(dev, opts.mcpCmd, opts.allowSend)
+	svc, cleanup, err := buildService(dev, opts.mcpCmd, opts.mcpCmdSet, opts.allowSend)
 	if err != nil {
 		return err
 	}

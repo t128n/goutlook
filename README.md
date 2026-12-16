@@ -1,8 +1,8 @@
 # Goutlook
 
-Goutlook is a native desktop Outlook client written in Go on [MyGo](https://github.com/egoist/mygo) native UI. It talks to Microsoft Graph through the tools exposed by [`msoutlook-mcp`](https://github.com/t128n/msoutlook-mcp) instead of embedding a web view.
+Goutlook is a native desktop Outlook client written in Go on [MyGo](https://github.com/egoist/mygo) native UI. It talks to Microsoft Graph through the tools exposed by [`msoutlook-mcp`](https://github.com/t128n/msoutlook-mcp) instead of embedding a web view. The msoutlook-mcp Go tool layer is vendored into Goutlook and runs in-process in real mode, so no external `msoutlook-mcp` binary is required; `--mcp-cmd` remains available as an external-server fallback.
 
-The same typed Outlook service drives the app, the in-process mock server used for development, and the headless self-check (`--analyze`).
+The same typed Outlook service drives the app, the in-process mock server used for development, the embedded real Outlook tool layer, and the headless self-check (`--analyze`).
 
 ## Screens
 
@@ -19,7 +19,7 @@ Mutations and outbound mail are guarded by the service contract: state-changing 
 
 - Go 1.27.3 (`go 1.27.3` in `go.mod`; MyGo v1.0.0-beta.13 is pinned as a Go tool)
 - For packaged builds: `go tool mygo build` (uses the pinned `github.com/egoist/mygo/cmd/mygo`)
-- For real Outlook data: `msoutlook-mcp` installed and configured (`msoutlook-mcp setup`)
+- For real Outlook data: no external binary is required in the default real mode; Goutlook uses its vendored msoutlook-mcp tool layer in-process. Existing msoutlook-mcp config/session directories are reused (`MSOUTLOOK_MCP_HOME` overrides the directory). An external `msoutlook-mcp` binary is only needed if you explicitly pass `--mcp-cmd`.
 
 Put Go first on `PATH` if you use a version manager, for example:
 
@@ -54,21 +54,21 @@ go run . --dev --allow-send
 
 ## Real mode
 
-Configure the server once:
-
-```bash
-msoutlook-mcp setup
-```
-
-Then run from source:
+Real mode runs the vendored msoutlook-mcp Go tool layer in-process over the same newline-delimited JSON-RPC 2.0 client seam as the external server; no `msoutlook-mcp` binary is needed:
 
 ```bash
 go run .
-# or point at a specific binary
+```
+
+Sign in from the Account screen (or the automatic re-authentication path); configuration and session files live in the same msoutlook-mcp paths (`~/.config/msoutlook-mcp` / `~/.local/state/msoutlook-mcp`, or `MSOUTLOOK_MCP_HOME`), so an existing `msoutlook-mcp setup` configuration/token continues to work. The embedded config defaults to `allow_send: false`; users enable sending by setting `"allow_send": true` in `config.json`. The vendored code keeps its MIT license and attribution in [`internal/msoutlook/`](internal/msoutlook/README.md).
+
+External-server fallback: passing `--mcp-cmd` starts that command over stdio instead of the embedded tool layer:
+
+```bash
 go run . --mcp-cmd /path/to/msoutlook-mcp
 ```
 
-Or launch the packaged app (`Goutlook.app`). In real mode Goutlook starts `msoutlook-mcp` over stdio. If the binary cannot be started, startup fails with exit code 1 and a message naming the command; if the server starts but a call fails, the UI shows the error inline and in a toast.
+Or launch the packaged app (`Goutlook.app`). If an explicitly requested external binary cannot be started, startup fails with exit code 1 and a message naming the command; if the server starts but a call fails, the UI shows the error inline and in a toast.
 
 ### Automatic re-authentication
 
@@ -80,7 +80,7 @@ When an MCP tool fails with `AUTH_REQUIRED`, `AUTH_EXPIRED`, or a refresh failur
 |---|---|
 | `--dev` | Use the in-process mock service. Also enabled automatically when `MYGO_DEV=1` or `GOUTLOOK_DEV=1`. |
 | `--allow-send` | Dev/mock only: start the mock with `AllowSend=true`. Rejected in real mode. |
-| `--mcp-cmd <path>` | Command used to start the real MCP server. Default `msoutlook-mcp`. |
+| `--mcp-cmd <path>` | Run an external MCP server command over stdio instead of the built-in in-process Outlook tool layer. Default command when the flag is given: `msoutlook-mcp`. |
 | `--analyze` | Run the headless self-check and exit without opening a window. |
 | `--json` | With `--analyze`, print the report as indented JSON. |
 | `--analyze-format <text\|json>` | Alternative to `--json` for choosing report format. |
@@ -122,7 +122,7 @@ go vet ./...
 go build ./...
 ```
 
-- Unit tests cover the MCP client/transport, mock server, typed service, helpers, and UI screens (via `ui.NewTester`).
+- Unit tests cover the MCP client/transport, mock server, vendored msoutlook-mcp packages, in-process transport, typed service, helpers, and UI screens (via `ui.NewTester`).
 - Property-based tests use [`pgregory.net/rapid`](https://github.com/pgregory/rapid) for parsing, helper, and mock/service invariants.
 - `internal/analyze` and `main` have tests for the analyzer and flag parsing.
 - The UI tests use MyGo's `ui.Tester` with no real window and no real sleeps.
@@ -177,6 +177,7 @@ sweet github release v0.0.1-alpha <assets...>
 
 ```text
 main.go                     flags, dev/real wiring, MyGo window lifecycle, analyze entry
+internal/msoutlook/         vendored msoutlook-mcp packages (MIT + NOTICE) + in-process transport
 internal/mcp/               stdio JSON-RPC 2.0 MCP client + exec transport (msoutlook-mcp)
 internal/mockmcp/           stateful in-process mock MCP server implementing all 29 tools
 internal/outlook/           typed Outlook service on mcp.Client, error decoding, helpers
@@ -186,6 +187,7 @@ docs/contracts.md           package contracts and agent briefs
 docs/gaps.md                msoutlook-mcp gaps found while building Goutlook
 ```
 
+- `internal/msoutlook` vendors msoutlook-mcp's Go packages (`api`, `auth`, `authguards`, `browser`, `config`, `constants`, `diagnostics`, `events`, `server`, `setup`, `tokenrefresh`, `tools`, `types`, `utils`) at upstream commit `1c08693`, with imports rewritten and upstream tests kept; license/attribution live in `internal/msoutlook/{LICENSE,NOTICE,README.md}`. `internal/msoutlook/inprocess` connects a vendored `server.OutlookServer` session to `internal/mcp` over in-memory pipes, preserving the JSON-RPC protocol, 29-tool catalog, guardrails and error envelope.
 - `internal/mcp` is transport/protocol only: `NewClient(io.ReadWriteCloser)` matches responses by id, supports concurrent calls, lazy init, cancellation, and `NewExecTransport` for subprocesses.
 - `internal/mockmcp` mirrors the real server's 29 tool names, argument validation, response field names, guardrails, and error envelope (`isError: true`, JSON `{error, message, suggestions?, retryable?, hint?}`).
 - `internal/outlook` maps each typed method to its MCP tool, validates inputs locally where appropriate, turns tool errors into `*outlook.Error` with helpers `SplitRecipients`, `ValidateDraft`, `ValidateEventDraft`, `GroupEventsByDay`, `ToolName`, and automatically refreshes expiring sessions through `outlook_login(force=false)` with one retry when token refresh fails.
@@ -213,6 +215,6 @@ Goutlook is limited by the tools `msoutlook-mcp` exposes today. Notable gaps doc
 - Server-side parameter issues: some tool parameters are ignored (`max_depth`, `mailbox`, search `folder`/`cursor`, calendar `calendar`), `find_freeslots*` swallow API errors as empty success, `download_attachment` does not sanitize server-provided filenames, and some documented field/error names differ from runtime.
 - Folder counts are not returned by `list_mail`/mutations, so clients refresh `list_folders` after changes.
 - HTML mails are shown as plain text: the UI lets `msoutlook-mcp` strip HTML bodies (basic tag stripping fallback) instead of rendering rich HTML, and compose/reply drafts are plain text. No webview is used.
-- Real-mode end-to-end smoke against authenticated Outlook data is not automated here; `--analyze-real` only verifies protocol and tool catalog without signing in.
+- Real-mode end-to-end smoke against authenticated Outlook data is not automated here; `--analyze-real` verifies the external `--mcp-cmd` protocol and tool catalog without signing in. The default in-process tool layer is covered by offline service tests (status, health, guardrails, confirm/allow-send errors, protocol catalog) and its vendored package tests.
 
 The gaps above were reported upstream as issues [#34](https://github.com/t128n/msoutlook-mcp/issues/34), [#35](https://github.com/t128n/msoutlook-mcp/issues/35), [#36](https://github.com/t128n/msoutlook-mcp/issues/36), [#37](https://github.com/t128n/msoutlook-mcp/issues/37) and [#38](https://github.com/t128n/msoutlook-mcp/issues/38); drafts live in `docs/upstream-issues/`.
