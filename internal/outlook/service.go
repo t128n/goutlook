@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"sync"
 
 	"goutlook/internal/mcp"
 )
@@ -14,6 +15,16 @@ import (
 // names and decodes the JSON text payload from the MCP result.
 type MCPService struct {
 	caller ToolCaller
+
+	refreshMu sync.Mutex
+	refresh   *refreshCall
+}
+
+// refreshCall single-flights automatic re-authentication through
+// outlook_login while concurrent tools wait for the same attempt.
+type refreshCall struct {
+	done chan struct{}
+	err  error
 }
 
 // NewMCPService creates a typed Outlook service backed by caller.
@@ -90,8 +101,89 @@ func parseToolError(res mcp.ToolResult) error {
 	return e
 }
 
+// needsAutoRefresh reports whether tool failed because Outlook's session or
+// token refresh needs attention. Besides structured AUTH_REQUIRED/AUTH_EXPIRED
+// errors, this recognizes refresh/browser failures such as an HTTP refresh
+// failure that asks for a new SPA sign-in request.
+func needsAutoRefresh(tool string, err error) bool {
+	if tool == "outlook_login" || err == nil {
+		return false
+	}
+	e, ok := err.(*Error)
+	if !ok || e == nil {
+		return false
+	}
+	if e.Code == CodeAuthRequired || e.Code == CodeAuthExpired {
+		return true
+	}
+	msg := strings.ToLower(strings.Join(append([]string{
+		e.Message, e.Hint,
+	}, e.Suggestions...), " "))
+	for _, needle := range []string{
+		"http refresh",
+		"refresh failed",
+		"token refresh failed",
+		"spa sign in",
+		"sign in request",
+		"new sign in request",
+	} {
+		if strings.Contains(msg, needle) {
+			return true
+		}
+	}
+	return false
+}
+
+// refreshSession forces msoutlook-mcp to refresh/re-authenticate by calling
+// outlook_login with force=false. Concurrent callers share one attempt.
+func (s *MCPService) refreshSession(ctx context.Context) error {
+	s.refreshMu.Lock()
+	if call := s.refresh; call != nil {
+		s.refreshMu.Unlock()
+		select {
+		case <-call.done:
+			return call.err
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	call := &refreshCall{done: make(chan struct{})}
+	s.refresh = call
+	s.refreshMu.Unlock()
+
+	err := s.doRefreshSession(ctx)
+
+	s.refreshMu.Lock()
+	call.err = err
+	if s.refresh == call {
+		s.refresh = nil
+	}
+	s.refreshMu.Unlock()
+	close(call.done)
+	return err
+}
+
+func (s *MCPService) doRefreshSession(ctx context.Context) error {
+	res, err := s.caller.CallTool(ctx, "outlook_login", map[string]any{"force": false})
+	if err != nil {
+		return fmt.Errorf("outlook: call outlook_login: %w", err)
+	}
+	login, err := decodeToolResult[LoginResult]("outlook_login", res)
+	if err != nil {
+		return err
+	}
+	switch login.Status {
+	case "", "SUCCESS", "ALREADY_AUTHENTICATED":
+		return nil
+	default:
+		return &Error{Code: CodeLoginFailed, Message: login.Message}
+	}
+}
+
 // callTool calls the named MCP tool, maps tool error results, and decodes the
 // success payload JSON into T. Empty success payloads return the zero value.
+// On an authentication/refresh failure it asks msoutlook-mcp to refresh via
+// outlook_login(force=false), then retries the interrupted tool once.
 func callTool[T any](ctx context.Context, s *MCPService, tool string, args map[string]any) (T, error) {
 	var zero T
 	if s == nil || s.caller == nil {
@@ -100,10 +192,30 @@ func callTool[T any](ctx context.Context, s *MCPService, tool string, args map[s
 	if args == nil {
 		args = map[string]any{}
 	}
-	res, err := s.caller.CallTool(ctx, tool, args)
-	if err != nil {
-		return zero, fmt.Errorf("outlook: call %s: %w", tool, err)
+	retry := true
+	for {
+		res, err := s.caller.CallTool(ctx, tool, args)
+		if err != nil {
+			return zero, fmt.Errorf("outlook: call %s: %w", tool, err)
+		}
+		out, err := decodeToolResult[T](tool, res)
+		if err == nil {
+			return out, nil
+		}
+		if retry && needsAutoRefresh(tool, err) {
+			retry = false
+			if refreshErr := s.refreshSession(ctx); refreshErr == nil {
+				continue
+			}
+		}
+		return zero, err
 	}
+}
+
+// decodeToolResult converts an MCP tool result into a parsed error or a
+// decoded success payload of type T.
+func decodeToolResult[T any](tool string, res mcp.ToolResult) (T, error) {
+	var zero T
 	if res.IsError {
 		return zero, parseToolError(res)
 	}

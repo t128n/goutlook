@@ -70,6 +70,10 @@ go run . --mcp-cmd /path/to/msoutlook-mcp
 
 Or launch the packaged app (`Goutlook.app`). In real mode Goutlook starts `msoutlook-mcp` over stdio. If the binary cannot be started, startup fails with exit code 1 and a message naming the command; if the server starts but a call fails, the UI shows the error inline and in a toast.
 
+### Automatic re-authentication
+
+When an MCP tool fails with `AUTH_REQUIRED`, `AUTH_EXPIRED`, or a refresh failure such as "HTTP refresh failed, and a new sign in request must be sent by the SPA sign in page", the typed service calls `outlook_login` with `force=false` once (single-flighted across concurrent requests) and then retries the interrupted tool once. `force=false` makes `msoutlook-mcp` refresh tokens over HTTP, fall back to headless browser SSO, and finally open the visible browser sign-in if needed, without deleting the existing session first. If re-authentication still fails, the original error surfaces and the banner offers Sign in.
+
 ## Flags
 
 | Flag | Description |
@@ -100,10 +104,10 @@ go run . --analyze-real --mcp-cmd /path/to/msoutlook-mcp
 go run . --analyze --allow-send
 ```
 
-The default run executes 46 checks across six sections:
+The default run executes 47 checks across six sections:
 
 1. **protocol.mcp** — real `mcp.NewClient` against the mock transport: initialize, 29 tools, unknown-tool error (`INVALID_ARGUMENT`), `whoami` decoding.
-2. **service.account / mail / calendar / contacts.rules** — end-to-end typed service workflows using freshly seeded mock servers, covering read/write paths, local validation, typed errors (`CONFIRM_REQUIRED`, `ALLOW_SEND_DISABLED`, `NOT_FOUND`, `INVALID_ARGUMENT`), state transitions, attachment download to a temp dir, and both `allowSend=false` and `allowSend=true`.
+2. **service.account / mail / calendar / contacts.rules** — end-to-end typed service workflows using freshly seeded mock servers, covering read/write paths, local validation, typed errors (`CONFIRM_REQUIRED`, `ALLOW_SEND_DISABLED`, `NOT_FOUND`, `INVALID_ARGUMENT`), state transitions, attachment download to a temp dir, both `allowSend=false` and `allowSend=true`, and automatic `outlook_login(force=false)` refresh plus retry after an HTTP/SPA refresh failure.
 3. **properties** — deterministic seeded `math/rand` checks: `SplitRecipients` invariants, 30 random mail mutations with folder total/unread consistency against `list_folders` and item listings, search-result subset properties, and `GroupEventsByDay` partition/sort invariance under shuffles.
 4. **ui.tester** — headless native UI smoke through `ui.NewTester` on `appui.App.View`: initial load with DEV badge/profile/folders/inbox, mail reading pane, calendar detail, contacts search/detail, rules, account/guardrails, a Board kanban flow (default columns, moving a card through the Move dialog with `move_mail` persistence, reloaded counts, card detail), and tester hygiene (`Untracked`, `DisposedMemos`, `OwnedWrites`, `StaticEffects`).
 5. **protocol.real** (only with `--analyze-real`) — spawns `--mcp-cmd` and checks `initialize` and `tools/list` against the 29 expected tool names; fails clearly if the binary is missing.
@@ -182,7 +186,7 @@ docs/gaps.md                msoutlook-mcp gaps found while building Goutlook
 
 - `internal/mcp` is transport/protocol only: `NewClient(io.ReadWriteCloser)` matches responses by id, supports concurrent calls, lazy init, cancellation, and `NewExecTransport` for subprocesses.
 - `internal/mockmcp` mirrors the real server's 29 tool names, argument validation, response field names, guardrails, and error envelope (`isError: true`, JSON `{error, message, suggestions?, retryable?, hint?}`).
-- `internal/outlook` maps each typed method to its MCP tool, validates inputs locally where appropriate, and turns tool errors into `*outlook.Error` with helpers `SplitRecipients`, `ValidateDraft`, `ValidateEventDraft`, `GroupEventsByDay`, `ToolName`.
+- `internal/outlook` maps each typed method to its MCP tool, validates inputs locally where appropriate, turns tool errors into `*outlook.Error` with helpers `SplitRecipients`, `ValidateDraft`, `ValidateEventDraft`, `GroupEventsByDay`, `ToolName`, and automatically refreshes expiring sessions through `outlook_login(force=false)` with one retry when token refresh fails.
 - `internal/appui` is native MyGo UI only; async service calls run off the UI thread and post results back.
 - `internal/analyze` is headless and depends on no window; `main` exits through the analyze path before creating any MyGo window.
 

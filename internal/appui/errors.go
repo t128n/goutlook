@@ -10,7 +10,7 @@ import (
 
 const msgAllowSendDisabled = "Sending is disabled by msoutlook-mcp guardrails (allow_send is false). Save drafts instead or enable allow_send in config.json."
 
-const msgSignInRequired = "Your Outlook session needs sign in. Open Account and choose Sign in."
+const msgSignInRequired = "Outlook couldn't refresh your session automatically. Open Account and choose Sign in."
 
 // friendlyError maps service and transport errors to human messages.
 func friendlyError(err error) string {

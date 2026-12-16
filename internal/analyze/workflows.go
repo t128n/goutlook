@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"goutlook/internal/mcp"
 	"goutlook/internal/outlook"
 )
 
@@ -127,6 +128,59 @@ func (r *runner) accountChecks() {
 		})
 		return out, err
 	})
+
+	r.check(section, "auth refresh failure forces outlook_login and retries", func(ctx context.Context) (string, error) {
+		probe := &refreshProbeCaller{}
+		svc := outlook.NewMCPService(probe)
+		p, err := svc.WhoAmI(ctx)
+		if err != nil {
+			return "", fmt.Errorf("WhoAmI after forced refresh: %w", err)
+		}
+		if strings.Join(probe.calls, ",") != "whoami,outlook_login,whoami" {
+			return "", fmt.Errorf("calls = %v, want whoami,outlook_login,whoami", probe.calls)
+		}
+		if probe.loginForce == nil || *probe.loginForce {
+			return "", fmt.Errorf("outlook_login force = %v, want false", probe.loginForce)
+		}
+		if p.Email != "probe@example.com" || p.DisplayName != "Refresh Probe" {
+			return "", fmt.Errorf("profile = %+v", p)
+		}
+		return "AUTH_EXPIRED + HTTP/SPA refresh failure -> outlook_login(force=false) -> whoami retried successfully", nil
+	})
+}
+
+type refreshProbeCaller struct {
+	calls      []string
+	loginForce *bool
+	whoami     int
+}
+
+func (c *refreshProbeCaller) CallTool(ctx context.Context, name string, args map[string]any) (mcp.ToolResult, error) {
+	c.calls = append(c.calls, name)
+	textResult := func(text string) mcp.ToolResult {
+		return mcp.ToolResult{Content: []mcp.Content{{Type: "text", Text: text}}}
+	}
+	switch name {
+	case "whoami":
+		c.whoami++
+		if c.whoami == 1 {
+			return mcp.ToolResult{
+				Content: []mcp.Content{{Type: "text", Text: `{"error":"AUTH_EXPIRED","message":"HTTP refresh failed, and a new sign in request must be sent by the SPA sign in page."}`}},
+				IsError: true,
+			}, nil
+		}
+		return textResult(`{"display_name":"Refresh Probe","email":"probe@example.com","inbox_unread":1,"inbox_total":2}`), nil
+	case "outlook_login":
+		if v, ok := args["force"].(bool); ok {
+			c.loginForce = &v
+		}
+		return textResult(`{"status":"ALREADY_AUTHENTICATED","message":"Existing session refreshed successfully."}`), nil
+	default:
+		return mcp.ToolResult{
+			Content: []mcp.Content{{Type: "text", Text: `{"error":"UNEXPECTED_TOOL","message":"` + name + `"}`}},
+			IsError: true,
+		}, nil
+	}
 }
 
 func (r *runner) mailReadChecks() {
