@@ -62,7 +62,7 @@ Reported upstream on 2026-12-16 as:
 
 ## Missing capabilities for a full desktop client
 
-14. **Mail lifecycle gaps:** no delete/trash/permanent-delete, no edit-draft, no forward, no bulk actions (mark all read, bulk move), no conversation/thread view, no categories. A new mail flow can create a draft and send it, but a draft cannot be edited or deleted through MCP.
+14. **Mail lifecycle gaps:** no delete/trash/permanent-delete, no edit-draft, no forward, no bulk actions (mark all read, bulk move), no conversation/thread view, no categories or custom status field. A new mail flow can create a draft and send it, but a draft cannot be edited or deleted through MCP. Goutlook's Board Kanban works around the missing categories/status by treating mail folders as states/columns: moving a card persists via `move_mail`, not a label change.
 15. **Reply gaps:** `reply_mail` has no cc/bcc/attachments and no forward variant.
 16. **Calendar gaps:** no update/edit event, no delete/cancel event, no recurrence/all-day/reminder/importance/online-meeting fields on `create_event_draft`, no list-calendars tool, no single-event delete.
 17. **Contacts/rules gaps:** no create/update/delete contact; rules can only be created from raw Graph JSON, toggled or deleted — no get-single-rule, edit, or reorder.

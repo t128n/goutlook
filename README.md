@@ -7,6 +7,7 @@ The same typed Outlook service drives the app, the in-process mock server used f
 ## Screens
 
 - **Mail** — folder sidebar with unread/total badges, message list, search, reading pane with attachments, compose/reply drafts, mark read/unread, flag/unflag, move, attachment download, and confirmed send.
+- **Board** — native Kanban view where columns are Outlook mail folders rather than custom categories/statuses. Defaults start with Inbox, then up to four top-level non-system folders (for example Archive, Work, Receipts); the Columns dialog lets you pick any folders, including nested and system ones. Drag cards between columns or use a card's Move button to file the message via `move_mail` (`confirm: true`), which persists the move and refreshes column counts and cards. Each column loads the 50 newest messages with its own loading/error/retry/empty state; cards show sender, subject, received time, unread/attachment/importance markers, and open a detail dialog with the message body and attachments on click.
 - **Calendar** — agenda grouped by day, event detail with attendees, free-slot finder for yourself or multiple attendees, new event draft, accept/decline/tentative responses, and send invites with confirmation.
 - **Contacts** — search by name or email and view contact details.
 - **Rules** — list inbox rules, enable/disable, delete, and create a rule with confirmation.
@@ -99,12 +100,12 @@ go run . --analyze-real --mcp-cmd /path/to/msoutlook-mcp
 go run . --analyze --allow-send
 ```
 
-The default run executes 45 checks across six sections:
+The default run executes 46 checks across six sections:
 
 1. **protocol.mcp** — real `mcp.NewClient` against the mock transport: initialize, 29 tools, unknown-tool error (`INVALID_ARGUMENT`), `whoami` decoding.
 2. **service.account / mail / calendar / contacts.rules** — end-to-end typed service workflows using freshly seeded mock servers, covering read/write paths, local validation, typed errors (`CONFIRM_REQUIRED`, `ALLOW_SEND_DISABLED`, `NOT_FOUND`, `INVALID_ARGUMENT`), state transitions, attachment download to a temp dir, and both `allowSend=false` and `allowSend=true`.
 3. **properties** — deterministic seeded `math/rand` checks: `SplitRecipients` invariants, 30 random mail mutations with folder total/unread consistency against `list_folders` and item listings, search-result subset properties, and `GroupEventsByDay` partition/sort invariance under shuffles.
-4. **ui.tester** — headless native UI smoke through `ui.NewTester` on `appui.App.View`: initial load with DEV badge/profile/folders/inbox, mail reading pane, calendar detail, contacts search/detail, rules, account/guardrails, and tester hygiene (`Untracked`, `DisposedMemos`, `OwnedWrites`, `StaticEffects`).
+4. **ui.tester** — headless native UI smoke through `ui.NewTester` on `appui.App.View`: initial load with DEV badge/profile/folders/inbox, mail reading pane, calendar detail, contacts search/detail, rules, account/guardrails, a Board kanban flow (default columns, moving a card through the Move dialog with `move_mail` persistence, reloaded counts, card detail), and tester hygiene (`Untracked`, `DisposedMemos`, `OwnedWrites`, `StaticEffects`).
 5. **protocol.real** (only with `--analyze-real`) — spawns `--mcp-cmd` and checks `initialize` and `tools/list` against the 29 expected tool names; fails clearly if the binary is missing.
 
 Default clock is fixed at `2026-12-16T09:00:00Z` and the default property seed is `1`, so reports are reproducible.
@@ -173,7 +174,7 @@ The mock seeds deterministic fixtures relative to `Now`: 8 folders (including ne
 
 Goutlook is limited by the tools `msoutlook-mcp` exposes today. Notable gaps documented with evidence in [`docs/gaps.md`](docs/gaps.md):
 
-- No mail delete/trash, edit-draft, forward, bulk actions, conversation view, or categories; replies lack Cc/Bcc/attachments.
+- No mail delete/trash, edit-draft, forward, bulk actions, conversation view, or categories; replies lack Cc/Bcc/attachments. Because msoutlook-mcp has no categories or custom status field, the Board's Kanban states are mail folders: moving a card calls `move_mail` to file the message in the destination folder (upstream gap #37). Board columns show the 50 newest messages per folder, and a move is a folder change rather than a separate label/status.
 - No calendar event update/delete/cancel, recurrence/all-day/reminder fields on draft creation, or list-calendars tool.
 - No contact create/update/delete; rules can only be created from raw Graph JSON and cannot be edited or reordered.
 - `guardrails_status` is read-only; enabling sending requires editing the server config.

@@ -209,6 +209,7 @@ func (a *App) loadFolders(c *ui.Context) {
 				// A retry after the folder list failed before the first load.
 				a.loadMailList(c, cur)
 			}
+			a.boardOnFoldersLoaded(c)
 		},
 	)
 }

@@ -183,4 +183,48 @@ var (
 		s.TextColor(s.Palette.TextMuted),
 		s.Background(s.Palette.Background),
 	)
+
+	// Board (Kanban over mail folders).
+	stBoardToolbar = s.Of(
+		s.Direction(s.Horizontal),
+		s.Align(s.Center),
+		s.Gap(10),
+		s.Padding(8, 14),
+		s.Background(s.Palette.Surface),
+		s.BorderWidth(0, 0, 1, 0),
+		s.BorderColor(s.Palette.Border),
+		s.NoShrink(true),
+	)
+	stBoardRow = s.Of(
+		s.Direction(s.Horizontal),
+		s.Grow(1),
+		s.Width(s.Fill),
+		s.MinWidth(0),
+		s.MinHeight(0),
+		s.Overflow(s.ScrollX),
+		s.Gap(12),
+		s.Padding(12),
+		s.Align(s.Stretch),
+	)
+	stBoardColumn = s.Of(
+		s.Width(280),
+		s.MinWidth(280),
+		s.Height(s.Fill),
+		s.MinHeight(0),
+		s.NoShrink(true),
+		s.Background(s.Palette.Surface),
+		s.BorderWidth(1),
+		s.BorderColor(s.Palette.Border),
+		s.Radius(10),
+	)
+	stBoardCard = s.Of(
+		s.Gap(6),
+		s.Padding(10),
+		s.Radius(8),
+		s.MinWidth(0),
+		s.Background(s.Palette.Background),
+		s.BorderWidth(1),
+		s.BorderColor(s.Palette.Border),
+		s.Hover(s.Background(s.Palette.SurfaceHover)),
+	)
 )

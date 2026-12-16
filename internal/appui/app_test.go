@@ -139,7 +139,7 @@ func newFake() *fakeService {
 			{ID: "inbox", Name: "Inbox", UnreadCount: 1, TotalCount: 3},
 			{ID: "sent", Name: "Sent", TotalCount: 2},
 			{ID: "drafts", Name: "Drafts", TotalCount: 0},
-			{ID: "archive", Name: "Archive", ParentID: "inbox", TotalCount: 2},
+			{ID: "archive", Name: "Archive", TotalCount: 1},
 		},
 		mails:        map[string][]outlook.MailSummary{},
 		bodies:       map[string]outlook.Mail{},
@@ -373,9 +373,17 @@ func (f *fakeService) ListMail(ctx context.Context, opts outlook.ListMailOptions
 	f.record("ListMail")
 	f.mu.Lock()
 	err := f.failFor("ListMail")
+	if err == nil {
+		err = f.failFor("ListMail:" + opts.Folder)
+	}
 	items := f.mails[opts.Folder]
 	out := make([]outlook.MailSummary, len(items))
 	copy(out, items)
+	truncated := false
+	if opts.Limit > 0 && len(out) > opts.Limit {
+		out = out[:opts.Limit]
+		truncated = true
+	}
 	var entered, finished, release chan struct{}
 	if f.blockKey == "ListMail:"+opts.Folder {
 		f.blockKey = ""
@@ -394,7 +402,7 @@ func (f *fakeService) ListMail(ctx context.Context, opts outlook.ListMailOptions
 			close(finished)
 		}
 	}
-	return outlook.MailList{Folder: opts.Folder, Count: len(out), Items: out}, nil
+	return outlook.MailList{Folder: opts.Folder, Count: len(out), Truncated: truncated, Items: out}, nil
 }
 
 func (f *fakeService) ReadMail(ctx context.Context, opts outlook.ReadMailOptions) (outlook.Mail, error) {

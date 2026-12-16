@@ -13,6 +13,7 @@ import (
 
 const (
 	screenMail     = "mail"
+	screenBoard    = "board"
 	screenCalendar = "calendar"
 	screenContacts = "contacts"
 	screenRules    = "rules"
@@ -46,6 +47,7 @@ type App struct {
 	profileGen     int
 
 	mail     *mailState
+	board    *boardState
 	cal      *calState
 	contacts *contactsState
 	rules    *rulesState
@@ -71,6 +73,7 @@ func New(svc outlook.Service, opts Options) *App {
 		profileErr:     ui.NewSignal(""),
 
 		mail:     newMailState(),
+		board:    newBoardState(),
 		cal:      newCalState(),
 		contacts: newContactsState(),
 		rules:    newRulesState(),
@@ -88,6 +91,8 @@ func screenTitle(screen string) string {
 	switch screen {
 	case screenMail:
 		return "Mail"
+	case screenBoard:
+		return "Board"
 	case screenCalendar:
 		return "Calendar"
 	case screenContacts:
@@ -133,6 +138,7 @@ func (a *App) View() {
 			a.header()
 			a.bannerView()
 			ui.Show(func() bool { return a.screen.Get() == screenMail }, a.mailView)
+			ui.Show(func() bool { return a.screen.Get() == screenBoard }, func() { a.boardView(c) })
 			ui.Show(func() bool { return a.screen.Get() == screenCalendar }, func() { a.calendarView(c) })
 			ui.Show(func() bool { return a.screen.Get() == screenContacts }, a.contactsView)
 			ui.Show(func() bool { return a.screen.Get() == screenRules }, a.rulesView)
@@ -144,6 +150,7 @@ func (a *App) View() {
 
 func (a *App) dialogs(c *ui.Context) {
 	a.mailDialogs(c)
+	a.boardDialogs(c)
 	a.calendarDialogs(c)
 	a.rulesDialogs(c)
 }
@@ -155,6 +162,7 @@ func (a *App) navRail() {
 		label string
 	}{
 		{screenMail, icMail, "Mail"},
+		{screenBoard, icBoard, "Board"},
 		{screenCalendar, icCalendar, "Calendar"},
 		{screenContacts, icContacts, "Contacts"},
 		{screenRules, icRules, "Rules"},
@@ -271,6 +279,16 @@ func (a *App) ensureScreenLoaded(c *ui.Context, screen string) {
 		if !a.mail.foldersLoaded.Peek() && !a.mail.foldersLoading.Peek() {
 			a.loadFolders(c)
 		}
+	case screenBoard:
+		if !a.mail.foldersLoaded.Peek() {
+			if !a.mail.foldersLoading.Peek() {
+				a.loadFolders(c)
+			}
+			return
+		}
+		if a.ensureBoardInitialized() {
+			a.loadBoard(c)
+		}
 	case screenCalendar:
 		if !a.cal.loaded.Peek() && !a.cal.loading.Peek() {
 			a.loadEvents(c)
@@ -302,6 +320,12 @@ func (a *App) refreshScreen(c *ui.Context) {
 		}
 		if id := a.mail.selectedMailID.Peek(); id != "" {
 			a.readMail(c, id)
+		}
+	case screenBoard:
+		a.loadProfile(c)
+		a.loadFolders(c)
+		if a.ensureBoardInitialized() {
+			a.loadBoard(c)
 		}
 	case screenCalendar:
 		a.loadEvents(c)
