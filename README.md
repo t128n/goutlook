@@ -6,8 +6,8 @@ The same typed Outlook service drives the app, the in-process mock server used f
 
 ## Screens
 
-- **Mail** — folder sidebar with unread/total badges, message list, search, reading pane with attachments, compose/reply drafts, mark read/unread, flag/unflag, move, attachment download, and confirmed send.
-- **Board** — native Kanban view where columns are Outlook mail folders rather than custom categories/statuses. Defaults start with Inbox, then up to four top-level non-system folders (for example Archive, Work, Receipts); the Columns dialog lets you pick any folders, including nested and system ones. Drag cards between columns or use a card's Move button to file the message via `move_mail` (`confirm: true`), which persists the move and refreshes column counts and cards. Each column loads the 50 newest messages with its own loading/error/retry/empty state; cards show sender, subject, received time, unread/attachment/importance markers, and open a detail dialog with the message body and attachments on click.
+- **Mail** — folder sidebar with unread/total badges, message list, search, reading pane with attachments, compose/reply drafts, mark read/unread, flag/unflag, move, attachment download, and confirmed send. Folder and search results follow every `next_cursor` page automatically, so Inbox and other folders load all messages (up to a 10,000-message safety cap) instead of stopping at the first 50.
+- **Board** — native Kanban view where columns are Outlook mail folders rather than custom categories/statuses. Defaults start with Inbox, then up to four top-level non-system folders (for example Archive, Work, Receipts); the Columns dialog lets you pick any folders, including nested and system ones. Drag cards between columns or use a card's Move button to file the message via `move_mail` (`confirm: true`), which persists the move and refreshes column counts and cards. Each column follows `list_mail` pagination to load every message in the folder (up to a 10,000-message safety cap) with its own loading/error/retry/empty state; cards show sender, subject, received time, unread/attachment/importance markers, and open a detail dialog with the message body and attachments on click.
 - **Calendar** — agenda grouped by day, event detail with attendees, free-slot finder for yourself or multiple attendees, new event draft, accept/decline/tentative responses, and send invites with confirmation.
 - **Contacts** — search by name or email and view contact details.
 - **Rules** — list inbox rules, enable/disable, delete, and create a rule with confirmation.
@@ -104,7 +104,7 @@ go run . --analyze-real --mcp-cmd /path/to/msoutlook-mcp
 go run . --analyze --allow-send
 ```
 
-The default run executes 47 checks across six sections:
+The default run executes 48 checks across six sections:
 
 1. **protocol.mcp** — real `mcp.NewClient` against the mock transport: initialize, 29 tools, unknown-tool error (`INVALID_ARGUMENT`), `whoami` decoding.
 2. **service.account / mail / calendar / contacts.rules** — end-to-end typed service workflows using freshly seeded mock servers, covering read/write paths, local validation, typed errors (`CONFIRM_REQUIRED`, `ALLOW_SEND_DISABLED`, `NOT_FOUND`, `INVALID_ARGUMENT`), state transitions, attachment download to a temp dir, both `allowSend=false` and `allowSend=true`, and automatic `outlook_login(force=false)` refresh plus retry after an HTTP/SPA refresh failure.
@@ -159,7 +159,9 @@ Releases are managed with [Sweet Release](https://github.com/chattocorp/sweet-re
 
 - `.sweet.yml` holds the package name, current version, `prerelease: alpha`, and the `version-files` entry that keeps `mygo.json` in sync.
 - `.sweet.config.yml` defines change types; `.sweet/*.md` notes feed `sweet bump` and the generated `CHANGELOG.md`.
-- `.github/workflows/doctor.yml` validates release notes on pull requests; `.github/workflows/bump.yml` opens release PRs once the `RELEASE_PR_TOKEN` repository secret and `SWEET_BUMP_ENABLED=true` Actions variable are configured (it can also be run with `workflow_dispatch`).
+- `.github/workflows/ci.yml` runs formatting, vet, tests, build, and `--analyze` on every PR and main push, then calls `sweet-release`'s `tag.yml` on main; when a new version/tag is found, it fans out to `.github/workflows/release.yml`.
+- `.github/workflows/release.yml` builds macOS universal, Linux (amd64/arm64), and Windows (amd64/arm64, including NSIS installers on the Windows runner) on native GitHub runners, writes `checksums.txt`, and publishes the GitHub Release with `sweet github release` (prerelease detection from the semver tag). It also supports manual `workflow_dispatch` with `dry_run=true` (default) to build assets without publishing.
+- `.github/workflows/doctor.yml` validates release notes on pull requests; `.github/workflows/bump.yml` opens/updates the release PR after main pushes using `GITHUB_TOKEN` as `github-actions[bot]`. Merging a release PR changes `.sweet.yml`/`mygo.json` on main, which triggers CI → tag → release automatically. For release PRs to trigger PR CI/doctor runs, configure a `RELEASE_PR_TOKEN` PAT secret and pass it instead of `GITHUB_TOKEN` (set `pr-author` to the token owner).
 - Local release commands:
 
 ```bash
@@ -203,7 +205,8 @@ The mock seeds deterministic fixtures relative to `Now`: 8 folders (including ne
 
 Goutlook is limited by the tools `msoutlook-mcp` exposes today. Notable gaps documented with evidence in [`docs/gaps.md`](docs/gaps.md):
 
-- No mail delete/trash, edit-draft, forward, bulk actions, conversation view, or categories; replies lack Cc/Bcc/attachments. Because msoutlook-mcp has no categories or custom status field, the Board's Kanban states are mail folders: moving a card calls `move_mail` to file the message in the destination folder (upstream gap #37). Board columns show the 50 newest messages per folder, and a move is a folder change rather than a separate label/status.
+- No mail delete/trash, edit-draft, forward, bulk actions, conversation view, or categories; replies lack Cc/Bcc/attachments. Because msoutlook-mcp has no categories or custom status field, the Board's Kanban states are mail folders: moving a card calls `move_mail` to file the message in the destination folder (upstream gap #37).
+- `list_folders` in msoutlook-mcp only queries top-level `/me/mailFolders` and ignores `max_depth`/`mailbox` ([#34](https://github.com/t128n/msoutlook-mcp/issues/34)); Goutlook requests depth 6 and displays every folder returned, but nested folders beyond what the server returns require the upstream fix.
 - No calendar event update/delete/cancel, recurrence/all-day/reminder fields on draft creation, or list-calendars tool.
 - No contact create/update/delete; rules can only be created from raw Graph JSON and cannot be edited or reordered.
 - `guardrails_status` is read-only; enabling sending requires editing the server config.

@@ -378,6 +378,34 @@ func (r *runner) mailReadChecks() {
 		return out, err
 	})
 
+	r.check(section, "ListAllMail loads every inbox page", func(ctx context.Context) (string, error) {
+		var out string
+		err := withService(ctx, r.now, false, r.seed, func(ctx context.Context, svc *outlook.MCPService) error {
+			full, err := svc.ListMail(ctx, outlook.ListMailOptions{Folder: "inbox", Limit: 100})
+			if err != nil {
+				return fmt.Errorf("ListMail full: %w", err)
+			}
+			all, err := outlook.ListAllMail(ctx, svc, outlook.ListMailOptions{Folder: "inbox", Limit: 2})
+			if err != nil {
+				return fmt.Errorf("ListAllMail: %w", err)
+			}
+			if all.Truncated || all.NextCursor != "" {
+				return fmt.Errorf("ListAllMail still truncated: truncated=%v next=%q", all.Truncated, all.NextCursor)
+			}
+			if all.Count != len(full.Items) || len(all.Items) != len(full.Items) {
+				return fmt.Errorf("ListAllMail got %d/%d items, want %d", all.Count, len(all.Items), len(full.Items))
+			}
+			for i := range full.Items {
+				if all.Items[i].EntryID != full.Items[i].EntryID {
+					return fmt.Errorf("item %d = %s, want %s", i, all.Items[i].EntryID, full.Items[i].EntryID)
+				}
+			}
+			out = fmt.Sprintf("%d inbox messages loaded across pages of 2, matching full listing", len(all.Items))
+			return nil
+		})
+		return out, err
+	})
+
 	r.check(section, "search_mail query matches", func(ctx context.Context) (string, error) {
 		var out string
 		err := withService(ctx, r.now, false, r.seed, func(ctx context.Context, svc *outlook.MCPService) error {

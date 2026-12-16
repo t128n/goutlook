@@ -18,4 +18,4 @@ Releases are managed with [Sweet Release](https://github.com/chattocorp/sweet-re
 - Write notes for users of the app, not for maintainers.
 - Run `sweet doctor` before finishing; it must pass.
 - Do not edit versions or changelogs by hand. Release PRs do that. The manifest in `.sweet.yml` is the source of truth and updates `mygo.json` through `version-files`.
-- `bump.yml` requires a `RELEASE_PR_TOKEN` repository secret with Contents and Pull requests write access, and an Actions repository variable `SWEET_BUMP_ENABLED=true` to run on pushes to `main` (or trigger it manually with `workflow_dispatch`).
+- `bump.yml` runs on `main` pushes and opens/updates the Sweet release PR with `GITHUB_TOKEN` as `github-actions[bot]`; configure a `RELEASE_PR_TOKEN` PAT if you want release PRs to trigger PR CI/doctor workflows.

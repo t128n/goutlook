@@ -11,8 +11,6 @@ import (
 	"goutlook/internal/outlook"
 )
 
-const boardColumnLimit = 50
-
 // boardDrag is the comparable payload dragged from a board card to a column.
 type boardDrag struct {
 	EntryID      string
@@ -230,9 +228,8 @@ func (a *App) loadColumn(c *ui.Context, folderID string) {
 	col.err.Set("")
 	col.over.Set(false)
 	go func() {
-		res, err := a.svc.ListMail(context.Background(), outlook.ListMailOptions{
+		res, err := outlook.ListAllMail(context.Background(), a.svc, outlook.ListMailOptions{
 			Folder: folderID,
-			Limit:  boardColumnLimit,
 			Sort:   "newest",
 		})
 		c.Post(func() {
@@ -577,7 +574,7 @@ func (a *App) boardColumnHeader(folderID string, col *boardColumnState) {
 					}
 					ui.Text(fmt.Sprintf("%d total", total)).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
 					if col.truncated.Get() {
-						ui.Text("50 newest").Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
+						ui.Text("More messages available").Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
 					}
 				})
 			})

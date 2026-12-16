@@ -171,7 +171,7 @@ func newMailState() *mailState {
 func (a *App) loadFolders(c *ui.Context) {
 	m := a.mail
 	a.load(c, &m.foldersGen, m.foldersLoading, m.foldersErr,
-		func() ([]outlook.Folder, error) { return a.svc.ListFolders(context.Background(), 5) },
+		func() ([]outlook.Folder, error) { return a.svc.ListFolders(context.Background(), 6) },
 		func(fs []outlook.Folder) {
 			if fs == nil {
 				fs = []outlook.Folder{}
@@ -221,7 +221,7 @@ func (a *App) loadMailList(c *ui.Context, folderID string) {
 	m := a.mail
 	a.load(c, &m.messagesGen, m.messagesLoading, m.messagesErr,
 		func() (outlook.MailList, error) {
-			return a.svc.ListMail(context.Background(), outlook.ListMailOptions{Folder: folderID, Limit: 50})
+			return outlook.ListAllMail(context.Background(), a.svc, outlook.ListMailOptions{Folder: folderID})
 		},
 		func(res outlook.MailList) {
 			items := res.Items
@@ -266,7 +266,7 @@ func (a *App) searchMail(c *ui.Context) {
 	m.searchLoading.Set(true)
 	a.load(c, &m.searchGen, m.searchLoading, m.searchErr,
 		func() (outlook.SearchResult, error) {
-			return a.svc.SearchMail(context.Background(), outlook.SearchMailOptions{Query: q, Limit: 50})
+			return outlook.SearchAllMail(context.Background(), a.svc, outlook.SearchMailOptions{Query: q})
 		},
 		func(res outlook.SearchResult) {
 			if m.searchQuery.Peek() != q {

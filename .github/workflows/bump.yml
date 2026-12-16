@@ -11,9 +11,9 @@ permissions:
 
 jobs:
   bump:
-    # Enable after setting the RELEASE_PR_TOKEN secret and an Actions
-    # repository variable SWEET_BUMP_ENABLED=true.
-    if: ${{ github.event_name == 'workflow_dispatch' || vars.SWEET_BUMP_ENABLED == 'true' }}
     uses: chattocorp/sweet-release/.github/workflows/bump.yml@main
+    with:
+      # GITHUB_TOKEN-created PRs use the Actions bot as their author.
+      pr-author: github-actions[bot]
     secrets:
-      release-token: ${{ secrets.RELEASE_PR_TOKEN }}
+      release-token: ${{ secrets.GITHUB_TOKEN }}

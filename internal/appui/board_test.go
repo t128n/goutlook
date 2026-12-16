@@ -405,15 +405,15 @@ func TestBoardFoldersErrorRetryAndEmpty(t *testing.T) {
 	assertClean(t, tt2)
 }
 
-func TestBoardTruncatedHint(t *testing.T) {
+func TestBoardLoadsAllPages(t *testing.T) {
 	app, fake, tt := startApp(t, testOptions(), 1200, 800)
 	waitInbox(t, tt)
 	fake.mu.Lock()
-	list := make([]outlook.MailSummary, 55)
+	list := make([]outlook.MailSummary, 130)
 	for i := range list {
 		list[i] = outlook.MailSummary{
-			EntryID:       fmt.Sprintf("a-%02d", i),
-			Subject:       fmt.Sprintf("Archived item %02d", i),
+			EntryID:       fmt.Sprintf("a-%03d", i),
+			Subject:       fmt.Sprintf("Archived item %03d", i),
 			SenderName:    "Archive Team",
 			SenderAddress: "archive@example.com",
 			ReceivedTime:  "2026-03-01T10:00:00Z",
@@ -424,13 +424,11 @@ func TestBoardTruncatedHint(t *testing.T) {
 	fake.mu.Unlock()
 
 	clickOK(t, tt, "Board")
-	waitText(t, tt, "50 newest")
-	waitText(t, tt, "Quarterly report")
-	waitFor(t, tt, "archive column truncated to 50 newest", func() bool {
+	waitFor(t, tt, "archive column loads every page", func() bool {
 		col := app.board.cols["archive"]
-		return col != nil && col.loaded.Peek() && col.truncated.Peek() && len(col.items.Peek()) == 50
+		return col != nil && col.loaded.Peek() && len(col.items.Peek()) == 130 && !col.truncated.Peek()
 	})
-	waitText(t, tt, "Archived item 00")
+	waitText(t, tt, "Archived item 000")
 	assertClean(t, tt)
 }
 

@@ -1,0 +1,179 @@
+name: Release
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        description: Sweet release tag to build and publish
+        required: true
+        type: string
+      commit:
+        description: Commit SHA the tag points to
+        required: true
+        type: string
+      dry_run:
+        description: Build and checksum assets without publishing
+        required: false
+        type: boolean
+        default: false
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing Sweet tag to build
+        required: true
+        type: string
+      commit:
+        description: Commit SHA the tag points to
+        required: true
+        type: string
+      dry_run:
+        description: Build and checksum assets without publishing
+        required: false
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ inputs.tag }}
+  cancel-in-progress: false
+
+jobs:
+  build-macos:
+    name: Build macOS (universal)
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.commit }}
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+      - name: Build app and DMG
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          version="${TAG#v}"
+          go tool mygo build -platform darwin/universal -o dist/macos
+          mkdir -p dist/release
+          cp "dist/macos/darwin-universal/goutlook-${version}.dmg" \
+            "dist/release/goutlook_${version}_darwin_universal.dmg"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: assets-macos
+          path: dist/release/*
+          if-no-files-found: error
+          retention-days: 7
+
+  build-linux:
+    name: Build Linux (amd64, arm64)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.commit }}
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+      - name: Build archives and packages
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          version="${TAG#v}"
+          go tool mygo build -platform linux/amd64,linux/arm64 -o dist/linux
+          mkdir -p dist/release
+          for arch in amd64 arm64; do
+            dir="dist/linux/linux-${arch}"
+            cp "$dir/goutlook-${version}-linux-${arch}.tar.gz" \
+              "dist/release/goutlook_${version}_linux_${arch}.tar.gz"
+            cp "$dir"/goutlook_*.deb "dist/release/goutlook_${version}_linux_${arch}.deb"
+            cp "$dir"/*.rpm "dist/release/goutlook_${version}_linux_${arch}.rpm"
+          done
+      - uses: actions/upload-artifact@v7
+        with:
+          name: assets-linux
+          path: dist/release/*
+          if-no-files-found: error
+          retention-days: 7
+
+  build-windows:
+    name: Build Windows (amd64, arm64)
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.commit }}
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+      - name: Build executables and installers
+        shell: pwsh
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $version = $env:TAG.TrimStart('v')
+          go tool mygo build -platform windows/amd64,windows/arm64 -o dist/windows
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          New-Item -ItemType Directory -Force dist/release | Out-Null
+          foreach ($arch in @('amd64', 'arm64')) {
+            $dir = "dist/windows/windows-$arch"
+            Compress-Archive -Path "$dir/Goutlook.exe", "$dir/icon.png" `
+              -DestinationPath "dist/release/goutlook_${version}_windows_${arch}.zip" -Force
+            $setup = "$dir/goutlook-setup-$version-$arch.exe"
+            if (Test-Path $setup) {
+              Copy-Item $setup "dist/release/goutlook_${version}_windows_${arch}_setup.exe"
+            }
+          }
+      - uses: actions/upload-artifact@v7
+        with:
+          name: assets-windows
+          path: dist/release/*
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    name: Publish GitHub Release
+    needs: [build-macos, build-linux, build-windows]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.commit }}
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: assets-*
+          path: dist/release
+          merge-multiple: true
+      - name: Write checksums
+        run: |
+          set -euo pipefail
+          cd dist/release
+          find . -maxdepth 1 -type f ! -name checksums.txt -printf '%f\n' | sort | xargs sha256sum > checksums.txt
+          cat checksums.txt
+      - name: Install Sweet Release
+        if: ${{ !inputs.dry_run }}
+        uses: chattocorp/sweet-release/.github/actions/bootstrap@main
+      - name: Publish with Sweet Release
+        if: ${{ !inputs.dry_run }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: sweet github release "$TAG" dist/release/*
+      - name: Save release assets
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-assets-${{ inputs.tag }}
+          path: dist/release/*
+          if-no-files-found: error
+          retention-days: 7

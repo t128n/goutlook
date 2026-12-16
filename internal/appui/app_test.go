@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -377,13 +378,30 @@ func (f *fakeService) ListMail(ctx context.Context, opts outlook.ListMailOptions
 		err = f.failFor("ListMail:" + opts.Folder)
 	}
 	items := f.mails[opts.Folder]
-	out := make([]outlook.MailSummary, len(items))
-	copy(out, items)
-	truncated := false
-	if opts.Limit > 0 && len(out) > opts.Limit {
-		out = out[:opts.Limit]
-		truncated = true
+	start := 0
+	if opts.Cursor != "" {
+		if n, convErr := strconv.Atoi(opts.Cursor); convErr == nil && n >= 0 {
+			start = n
+		}
 	}
+	if start > len(items) {
+		start = len(items)
+	}
+	pageSize := opts.Limit
+	if pageSize <= 0 || pageSize > 100 {
+		pageSize = 100
+	}
+	end := start + pageSize
+	truncated := false
+	next := ""
+	if end < len(items) {
+		truncated = true
+		next = strconv.Itoa(end)
+	} else {
+		end = len(items)
+	}
+	out := make([]outlook.MailSummary, end-start)
+	copy(out, items[start:end])
 	var entered, finished, release chan struct{}
 	if f.blockKey == "ListMail:"+opts.Folder {
 		f.blockKey = ""
@@ -402,7 +420,7 @@ func (f *fakeService) ListMail(ctx context.Context, opts outlook.ListMailOptions
 			close(finished)
 		}
 	}
-	return outlook.MailList{Folder: opts.Folder, Count: len(out), Truncated: truncated, Items: out}, nil
+	return outlook.MailList{Folder: opts.Folder, Count: len(out), Truncated: truncated, NextCursor: next, Items: out}, nil
 }
 
 func (f *fakeService) ReadMail(ctx context.Context, opts outlook.ReadMailOptions) (outlook.Mail, error) {

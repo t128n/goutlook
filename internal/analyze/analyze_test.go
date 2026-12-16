@@ -13,7 +13,7 @@ func TestRunDefaultIsDeterministicAndPasses(t *testing.T) {
 	if !first.OK {
 		t.Fatalf("Run failed: %s\n%s", first.Summary, FormatText(first))
 	}
-	if first.Summary != "47/47 checks passed" {
+	if first.Summary != "48/48 checks passed" {
 		t.Fatalf("summary = %q", first.Summary)
 	}
 	second := Run(ctx, Options{Seed: DefaultSeed})
@@ -26,7 +26,7 @@ func TestRunDefaultIsDeterministicAndPasses(t *testing.T) {
 		}
 	}
 	text := FormatText(first)
-	if !strings.Contains(text, "[protocol.mcp]") || !strings.Contains(text, "47/47 checks passed") {
+	if !strings.Contains(text, "[protocol.mcp]") || !strings.Contains(text, "48/48 checks passed") {
 		t.Fatalf("unexpected text report:\n%s", text)
 	}
 	data, err := json.Marshal(first)
