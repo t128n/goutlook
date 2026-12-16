@@ -1,0 +1,5 @@
+build/
+.mygo/
+dist/
+*.app
+.DS_Store

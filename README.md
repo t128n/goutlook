@@ -1,5 +1,184 @@
-<img src="assets/icon.svg" width="64" height="64" alt="">
+# Goutlook
 
-# goutlook
+Goutlook is a native desktop Outlook client written in Go on [MyGo](https://github.com/egoist/mygo) native UI. It talks to Microsoft Graph through the tools exposed by [`msoutlook-mcp`](https://github.com/t128n/msoutlook-mcp) instead of embedding a web view.
 
-Created in [T3 Code](https://t3.codes).
+The same typed Outlook service drives the app, the in-process mock server used for development, and the headless self-check (`--analyze`).
+
+## Screens
+
+- **Mail** — folder sidebar with unread/total badges, message list, search, reading pane with attachments, compose/reply drafts, mark read/unread, flag/unflag, move, attachment download, and confirmed send.
+- **Calendar** — agenda grouped by day, event detail with attendees, free-slot finder for yourself or multiple attendees, new event draft, accept/decline/tentative responses, and send invites with confirmation.
+- **Contacts** — search by name or email and view contact details.
+- **Rules** — list inbox rules, enable/disable, delete, and create a rule with confirmation.
+- **Account** — profile, session/auth status, health check, guardrails status (read-only), and sign-in actions.
+
+Mutations and outbound mail are guarded by the service contract: state-changing tools require `confirm: true`, and sending additionally requires `allow_send` to be enabled on the server. In dev mode a `DEV` badge is shown in the header.
+
+## Requirements
+
+- Go 1.27.3 (`go 1.27.3` in `go.mod`; MyGo v1.0.0-beta.13 is pinned as a Go tool)
+- For packaged builds: `go tool mygo build` (uses the pinned `github.com/egoist/mygo/cmd/mygo`)
+- For real Outlook data: `msoutlook-mcp` installed and configured (`msoutlook-mcp setup`)
+
+Put Go first on `PATH` if you use a version manager, for example:
+
+```bash
+export PATH=/Users/torben/.local/share/mise/installs/go/1.27.3/bin:$PATH
+```
+
+## Quick start (dev mock)
+
+No Microsoft account or MCP binary is needed in dev mode. Goutlook runs the deterministic in-process mock MCP server and talks to it over the same newline-delimited JSON-RPC 2.0 transport used for the real server.
+
+```bash
+go run . --dev
+# or, using the MyGo dev runner (sets MYGO_DEV=1, which auto-enables mock mode)
+go tool mygo dev
+```
+
+Other ways to enter dev mode:
+
+```bash
+GOUTLOOK_DEV=1 go run .
+MYGO_DEV=1 go run .
+```
+
+Use `--allow-send` in dev mode to start the mock with sending enabled:
+
+```bash
+go run . --dev --allow-send
+```
+
+`--allow-send` is rejected in real mode with a clear error; the real server's own guardrails always apply.
+
+## Real mode
+
+Configure the server once:
+
+```bash
+msoutlook-mcp setup
+```
+
+Then run from source:
+
+```bash
+go run .
+# or point at a specific binary
+go run . --mcp-cmd /path/to/msoutlook-mcp
+```
+
+Or launch the packaged app (`Goutlook.app`). In real mode Goutlook starts `msoutlook-mcp` over stdio. If the binary cannot be started, startup fails with exit code 1 and a message naming the command; if the server starts but a call fails, the UI shows the error inline and in a toast.
+
+## Flags
+
+| Flag | Description |
+|---|---|
+| `--dev` | Use the in-process mock service. Also enabled automatically when `MYGO_DEV=1` or `GOUTLOOK_DEV=1`. |
+| `--allow-send` | Dev/mock only: start the mock with `AllowSend=true`. Rejected in real mode. |
+| `--mcp-cmd <path>` | Command used to start the real MCP server. Default `msoutlook-mcp`. |
+| `--analyze` | Run the headless self-check and exit without opening a window. |
+| `--json` | With `--analyze`, print the report as indented JSON. |
+| `--analyze-format <text\|json>` | Alternative to `--json` for choosing report format. |
+| `--analyze-real` | Also (or alone) run a protocol-only check against `--mcp-cmd`: `initialize` + `tools/list`, expecting the same 29 tools. Never calls authenticated tools or opens a browser. |
+
+Argument parsing tolerates launcher arguments such as macOS `-psn_0_12345`, other unknown single-dash system flags, and anything after `--`.
+
+## Headless checks
+
+```bash
+# Human-readable report (exit 0 when every check passes, 1 otherwise)
+go run . --analyze
+
+# Machine-readable report
+go run . --analyze --json
+
+# Include protocol-only check against the real server binary
+go run . --analyze-real --mcp-cmd /path/to/msoutlook-mcp
+
+# Dev mock with sending enabled (UI smoke checks the enabled guardrail)
+go run . --analyze --allow-send
+```
+
+The default run executes 45 checks across six sections:
+
+1. **protocol.mcp** — real `mcp.NewClient` against the mock transport: initialize, 29 tools, unknown-tool error (`INVALID_ARGUMENT`), `whoami` decoding.
+2. **service.account / mail / calendar / contacts.rules** — end-to-end typed service workflows using freshly seeded mock servers, covering read/write paths, local validation, typed errors (`CONFIRM_REQUIRED`, `ALLOW_SEND_DISABLED`, `NOT_FOUND`, `INVALID_ARGUMENT`), state transitions, attachment download to a temp dir, and both `allowSend=false` and `allowSend=true`.
+3. **properties** — deterministic seeded `math/rand` checks: `SplitRecipients` invariants, 30 random mail mutations with folder total/unread consistency against `list_folders` and item listings, search-result subset properties, and `GroupEventsByDay` partition/sort invariance under shuffles.
+4. **ui.tester** — headless native UI smoke through `ui.NewTester` on `appui.App.View`: initial load with DEV badge/profile/folders/inbox, mail reading pane, calendar detail, contacts search/detail, rules, account/guardrails, and tester hygiene (`Untracked`, `DisposedMemos`, `OwnedWrites`, `StaticEffects`).
+5. **protocol.real** (only with `--analyze-real`) — spawns `--mcp-cmd` and checks `initialize` and `tools/list` against the 29 expected tool names; fails clearly if the binary is missing.
+
+Default clock is fixed at `2026-12-16T09:00:00Z` and the default property seed is `1`, so reports are reproducible.
+
+## Tests
+
+```bash
+go test ./... -count=1
+go vet ./...
+go build ./...
+```
+
+- Unit tests cover the MCP client/transport, mock server, typed service, helpers, and UI screens (via `ui.NewTester`).
+- Property-based tests use [`pgregory.net/rapid`](https://github.com/pgregory/rapid) for parsing, helper, and mock/service invariants.
+- `internal/analyze` and `main` have tests for the analyzer and flag parsing.
+- The UI tests use MyGo's `ui.Tester` with no real window and no real sleeps.
+
+## Build and package
+
+```bash
+go tool mygo build
+```
+
+On macOS arm64 this produces:
+
+- `build/darwin-arm64/Goutlook.app` — app bundle (binary at `Contents/MacOS/Goutlook`)
+- `build/darwin-arm64/goutlook-0.1.0-arm64.dmg` — disk image
+
+The packaged binary supports the headless flags too:
+
+```bash
+build/darwin-arm64/Goutlook.app/Contents/MacOS/Goutlook --analyze
+```
+
+App metadata lives in `mygo.json` (name `Goutlook`, identifier `com.t128n.goutlook`, version `0.1.0`); the app icon is `resources/icon.png`.
+
+## Architecture
+
+```text
+main.go                     flags, dev/real wiring, MyGo window lifecycle, analyze entry
+internal/mcp/               stdio JSON-RPC 2.0 MCP client + exec transport (msoutlook-mcp)
+internal/mockmcp/           stateful in-process mock MCP server implementing all 29 tools
+internal/outlook/           typed Outlook service on mcp.Client, error decoding, helpers
+internal/appui/             native MyGo UI screens, state, and ui.Tester tests
+internal/analyze/           headless self-check: protocol, workflows, properties, UI, real protocol
+docs/contracts.md           package contracts and agent briefs
+docs/gaps.md                msoutlook-mcp gaps found while building Goutlook
+```
+
+- `internal/mcp` is transport/protocol only: `NewClient(io.ReadWriteCloser)` matches responses by id, supports concurrent calls, lazy init, cancellation, and `NewExecTransport` for subprocesses.
+- `internal/mockmcp` mirrors the real server's 29 tool names, argument validation, response field names, guardrails, and error envelope (`isError: true`, JSON `{error, message, suggestions?, retryable?, hint?}`).
+- `internal/outlook` maps each typed method to its MCP tool, validates inputs locally where appropriate, and turns tool errors into `*outlook.Error` with helpers `SplitRecipients`, `ValidateDraft`, `ValidateEventDraft`, `GroupEventsByDay`, `ToolName`.
+- `internal/appui` is native MyGo UI only; async service calls run off the UI thread and post results back.
+- `internal/analyze` is headless and depends on no window; `main` exits through the analyze path before creating any MyGo window.
+
+### Dev mock data and guardrails
+
+The mock seeds deterministic fixtures relative to `Now`: 8 folders (including nested `Work/Projects`), 17 messages across folders with attachments, 8 calendar events, 8 contacts, and 3 inbox rules.
+
+- Mutation tools (`send_draft`, `move_mail`, `mark_read`, `flag_mail`, `send_event_invites`, `respond_meeting`, `create_rule`, `toggle_rule`, `delete_rule`) require `confirm: true` and otherwise return `CONFIRM_REQUIRED`.
+- `send_draft`, `send_event_invites`, and `reply_mail` with `send: true` return `ALLOW_SEND_DISABLED` unless the mock was started with `AllowSend: true` (`--allow-send` in dev).
+- Unknown IDs return `NOT_FOUND`; invalid arguments return `INVALID_ARGUMENT`; unknown tools return an `isError` result with `INVALID_ARGUMENT`.
+- `create_draft` never sends. `respond_meeting` matches the mock contract (confirm-gated; no allow-send check in the mock, mirroring a gap noted in `docs/gaps.md`).
+
+## Limitations and known upstream gaps
+
+Goutlook is limited by the tools `msoutlook-mcp` exposes today. Notable gaps documented with evidence in [`docs/gaps.md`](docs/gaps.md):
+
+- No mail delete/trash, edit-draft, forward, bulk actions, conversation view, or categories; replies lack Cc/Bcc/attachments.
+- No calendar event update/delete/cancel, recurrence/all-day/reminder fields on draft creation, or list-calendars tool.
+- No contact create/update/delete; rules can only be created from raw Graph JSON and cannot be edited or reordered.
+- `guardrails_status` is read-only; enabling sending requires editing the server config.
+- Server-side parameter issues: some tool parameters are ignored (`max_depth`, `mailbox`, search `folder`/`cursor`, calendar `calendar`), `find_freeslots*` swallow API errors as empty success, `download_attachment` does not sanitize server-provided filenames, and some documented field/error names differ from runtime.
+- Folder counts are not returned by `list_mail`/mutations, so clients refresh `list_folders` after changes.
+- Real-mode end-to-end smoke against authenticated Outlook data is not automated here; `--analyze-real` only verifies protocol and tool catalog without signing in.
+
+The gaps above were reported upstream as issues [#34](https://github.com/t128n/msoutlook-mcp/issues/34), [#35](https://github.com/t128n/msoutlook-mcp/issues/35), [#36](https://github.com/t128n/msoutlook-mcp/issues/36), [#37](https://github.com/t128n/msoutlook-mcp/issues/37) and [#38](https://github.com/t128n/msoutlook-mcp/issues/38); drafts live in `docs/upstream-issues/`.
