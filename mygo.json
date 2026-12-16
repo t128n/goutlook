@@ -1,8 +1,12 @@
 {
   "name": "Goutlook",
   "identifier": "com.t128n.goutlook",
-  "version": "0.1.0",
+  "version": "0.0.1-alpha",
   "out": "build",
-  "ios": { "minimumSystemVersion": "17.0" },
-  "android": { "minSdk": 26 }
+  "ios": {
+    "minimumSystemVersion": "17.0"
+  },
+  "android": {
+    "minSdk": 26
+  }
 }

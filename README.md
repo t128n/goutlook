@@ -126,21 +126,46 @@ go build ./...
 ## Build and package
 
 ```bash
+# Host platform (macOS arm64 by default)
 go tool mygo build
+
+# All release targets from any machine
+go tool mygo build -platform darwin/universal,linux/amd64,linux/arm64,windows/amd64,windows/arm64
 ```
 
-On macOS arm64 this produces:
+Outputs per platform:
 
-- `build/darwin-arm64/Goutlook.app` — app bundle (binary at `Contents/MacOS/Goutlook`)
-- `build/darwin-arm64/goutlook-0.1.0-arm64.dmg` — disk image
+- `build/darwin-universal/Goutlook.app` and `goutlook-0.0.1-alpha.dmg` — universal macOS app and disk image
+- `build/linux-amd64/` and `build/linux-arm64/` — executable, `.tar.gz` with `install.sh`, `.deb`, `.rpm`, and `PKGBUILD`
+- `build/windows-amd64/` and `build/windows-arm64/` — `Goutlook.exe` plus `icon.png` (portable; the NSIS setup `.exe` is built on Windows or where `makensis` is installed)
 
 The packaged binary supports the headless flags too:
 
 ```bash
-build/darwin-arm64/Goutlook.app/Contents/MacOS/Goutlook --analyze
+build/darwin-universal/Goutlook.app/Contents/MacOS/Goutlook --analyze
 ```
 
-App metadata lives in `mygo.json` (name `Goutlook`, identifier `com.t128n.goutlook`, version `0.1.0`); the app icon is `resources/icon.png`.
+App metadata lives in `mygo.json` (name `Goutlook`, identifier `com.t128n.goutlook`, version `0.0.1-alpha`); the app icon is `resources/icon.png`.
+
+## Release 0.0.1-alpha
+
+The release is published at [t128n/goutlook v0.0.1-alpha](https://github.com/t128n/goutlook/releases/tag/v0.0.1-alpha) with assets for macOS (universal DMG), Linux (amd64/arm64 tar.gz, deb, rpm), Windows (amd64/arm64 portable zip), and `checksums.txt`.
+
+Releases are managed with [Sweet Release](https://github.com/chattocorp/sweet-release):
+
+- `.sweet.yml` holds the package name, current version, `prerelease: alpha`, and the `version-files` entry that keeps `mygo.json` in sync.
+- `.sweet.config.yml` defines change types; `.sweet/*.md` notes feed `sweet bump` and the generated `CHANGELOG.md`.
+- `.github/workflows/doctor.yml` validates release notes on pull requests; `.github/workflows/bump.yml` opens release PRs once the `RELEASE_PR_TOKEN` repository secret and `SWEET_BUMP_ENABLED=true` Actions variable are configured (it can also be run with `workflow_dispatch`).
+- Local release commands:
+
+```bash
+sweet status
+sweet doctor
+printf 'Describe the change.\n' | sweet change . --type fix --stdin
+sweet bump .
+sweet git tag
+sweet github release v0.0.1-alpha <assets...>
+```
 
 ## Architecture
 
@@ -180,6 +205,7 @@ Goutlook is limited by the tools `msoutlook-mcp` exposes today. Notable gaps doc
 - `guardrails_status` is read-only; enabling sending requires editing the server config.
 - Server-side parameter issues: some tool parameters are ignored (`max_depth`, `mailbox`, search `folder`/`cursor`, calendar `calendar`), `find_freeslots*` swallow API errors as empty success, `download_attachment` does not sanitize server-provided filenames, and some documented field/error names differ from runtime.
 - Folder counts are not returned by `list_mail`/mutations, so clients refresh `list_folders` after changes.
+- HTML mails are shown as plain text: the UI lets `msoutlook-mcp` strip HTML bodies (basic tag stripping fallback) instead of rendering rich HTML, and compose/reply drafts are plain text. No webview is used.
 - Real-mode end-to-end smoke against authenticated Outlook data is not automated here; `--analyze-real` only verifies protocol and tool catalog without signing in.
 
 The gaps above were reported upstream as issues [#34](https://github.com/t128n/msoutlook-mcp/issues/34), [#35](https://github.com/t128n/msoutlook-mcp/issues/35), [#36](https://github.com/t128n/msoutlook-mcp/issues/36), [#37](https://github.com/t128n/msoutlook-mcp/issues/37) and [#38](https://github.com/t128n/msoutlook-mcp/issues/38); drafts live in `docs/upstream-issues/`.

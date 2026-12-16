@@ -1,0 +1,11 @@
+name: Validate releases
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  doctor:
+    uses: chattocorp/sweet-release/.github/workflows/doctor.yml@main
