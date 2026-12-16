@@ -1,5 +1,12 @@
 # Goutlook Changelog
 
+## 0.0.1-alpha.0
+
+### Fixes
+
+- Automatically load every page of folder mail and search results, and request all folders up to depth 6, instead of stopping at 50 messages. ([4e90ee6](https://github.com/t128n/goutlook/commit/4e90ee6de8997f69e4df3865fbfc506d271683a3))
+- Automatically re-authenticate through msoutlook-mcp when token refresh fails (including HTTP refresh and SPA sign-in failures), then retry the interrupted Outlook operation once. ([e26c290](https://github.com/t128n/goutlook/commit/e26c290292c4cfd3272ce3b5dc48a2d57cfbd34c))
+
 ## 0.0.1-alpha
 
 ### Features
